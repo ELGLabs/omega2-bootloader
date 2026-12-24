@@ -27,6 +27,19 @@ On Debian Bookworm, install `build-essential gcc-mipsel-linux-gnu libc6-dev-mips
 
 The build operates on a disposable source copy. It runs positive and negative ext4 tests, compiles the diagnostic and the full monitor and enforces the board's 192 KiB boot partition ceiling. The upstream vendor sources emit warnings with modern GCC. A successful build is not certification of early DRAM initialization or flash boot. CI publishes only the RAM diagnostic and its corresponding source.
 
+## Run the MIPS diagnostic in a hardware model
+
+On Debian Bookworm with `python3-unicorn python3-distutils python3-pkg-resources` installed, run the following after building.
+
+```sh
+cd omegapi
+python3 test_mips.py
+# Optional real image pair from the same OmegaPI build
+python3 test_mips.py ../build/sd-read.bin /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
+```
+
+The test runs the compiled RAM diagnostic in a MIPS32 emulator, supplies a simulated SDHC controller backed by a disposable GPT/ext4 disk, and checks the kernel in RAM byte for byte. It models a command timeout, an unsupported standard-capacity card, missing FIFO data and a data CRC error. Each case must return to the monitor and restore the system control registers. A simulated controller cannot establish physical signal integrity, clock timing or reliable power-on operation on a particular board.
+
 ## RAM diagnostic
 
 The separate `build/sd-read.bin` is a MIPS32r2 function linked at `0xa1000000`, called with the original monitor in RAM. It uses scratch RAM at `0x81800000`, loads the validated kernel at `0x82000000`, then returns. The operator or host must confirm the loaded CRC before calling `bootm`. This probe never updates the environment, MCU or flash. Do not substitute the SPI binary for the diagnostic.
