@@ -28,6 +28,9 @@ LIB	= lib$(ARCH).a
 AOBJS	=
 
 COBJS	= board.o time.o mips_linux.o
+ifeq ($(MT7628_ASIC_BOARD),y)
+COBJS	+= ../omegapi/reader.o ../omegapi/msdc.o ../omegapi/entry.o
+endif
 ifeq ($(MT7621_MP), y)
 COBJS	+= ashldi3.o ashrdi3.o lshrdi3.o
 ifeq ($(MT7621_FPGA_BOARD), y)

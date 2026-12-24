@@ -5,6 +5,8 @@
 #include <malloc.h>
 #include "bbu_spiflash.h"
 
+static inline int raspi_write_enable(void);
+
 
 #if (CONFIG_COMMANDS & CFG_CMD_SPI) 
 

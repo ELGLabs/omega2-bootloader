@@ -1,3 +1,53 @@
+# OmegaPI SD-first boot for the 128 MiB Onion Omega2 family
+
+This fork of [Onion's monitor](https://github.com/OnionIoT/omega2-bootloader) adds an experimental read-only SD boot path for [OmegaPI Debian 12](https://github.com/ELGLabs/OmegaPI). The normal power-on branch checks SD first and hands the verified uImage to the existing `bootm`. A held SW_RST at power-up still enters Onion's original menu. Missing, incompatible or damaged boot files detected by the loader fall through to the existing SPI system. This does not roll back a kernel which has already started.
+
+**Do not install this build in SPI flash for a trial.** Building this fork or running the RAM diagnostic leaves the installed bootloader unchanged. Changing the actual board's standalone power-on default requires a separate, high-risk bootloader installation. A failed bootloader can also take away serial and web recovery. Keep an externally verified SPI backup and a tested physical recovery path.
+
+## Boot media
+
+Use a trusted SDHC or SDXC card. The first GPT or MBR partition must be a clean, unencrypted ext4 filesystem with extents and 1, 2 or 4 KiB blocks. No partition resizing, journal replay or filesystem repair takes place. This reader uses 32-bit sector addresses and conventional ext4 group descriptors. It rejects unsupported features, sparse kernels, links and directories larger than 256 KiB. The only paths examined are in `/omegapi-bookworm/` at the partition root.
+
+| File | Meaning |
+| --- | --- |
+| `omega.uimg` | Unmodified OmegaPI hardware uImage from the same build as the SquashFS |
+| `debian12-<id>.sqfs` | Debian root image, where `<id>` is the first 16 lowercase hex characters of the file's SHA-256 |
+
+The legacy uImage name field uses `OmegaPI-<id>-<blocks>`, with six hex digits for the number of 4096-byte root blocks. The loader checks header and kernel CRCs, architecture, LZMA parameters and RAM ranges, then confirms the root file's type, size and SquashFS magic. The initramfs checks the complete root payload before starting Debian. These checks detect accidental corruption. They do not authenticate untrusted media. The default Debian console is for physically controlled lab use.
+
+## Build and check
+
+On Debian Bookworm, install `build-essential gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu python3 bc xxd e2fsprogs file`. Run from the checkout root.
+
+```sh
+./omegapi/build.sh
+# Optionally exercise the reader on real, paired OmegaPI artifacts.
+(cd omegapi && python3 test.py /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage)
+```
+
+The build operates on a disposable source copy. It runs positive and negative ext4 tests, compiles the diagnostic and the full monitor and enforces the board's 192 KiB boot partition ceiling. The upstream vendor sources emit warnings with modern GCC. A successful build is not certification of early DRAM initialization or flash boot. CI publishes only the RAM diagnostic and its corresponding source.
+
+## RAM diagnostic
+
+The separate `build/sd-read.bin` is a MIPS32r2 function linked at `0xa1000000`, called with the original monitor in RAM. It uses scratch RAM at `0x81800000`, loads the validated kernel at `0x82000000`, then returns. The operator or host must confirm the loaded CRC before calling `bootm`. This probe never updates the environment, MCU or flash. Do not substitute the SPI binary for the diagnostic.
+
+| Return code, decimal | Meaning |
+| --- | --- |
+| 0 | Valid kernel in RAM and matching root file found |
+| 1–3 | Partition, superblock or root inode rejected |
+| 4–5 | Directory or uImage missing or unsupported |
+| 6–7 | Bad uImage header or mismatched root |
+| 8–9 | Kernel read failure or payload CRC mismatch |
+| 10–12 | Controller reset, FIFO or clock |
+| 13–16 | SD card initialization |
+| 17–21 | Card identity, capacity, selection or transfer clock |
+
+The new reader uses single-sector PIO on a one-bit 12 MHz bus. It follows the [Linux MTK controller definitions](https://github.com/torvalds/linux/blob/master/drivers/mmc/host/mtk-sd.c) and [ext4 format documentation](https://www.kernel.org/doc/html/latest/filesystems/ext4/). It does not link the separate legacy vendor MSDC implementation. The new code is GPL-2.0-only. Original files retain their licenses.
+
+---
+
+## Original Onion project notes
+
 # U-Boot for Onion Omega2
 
 ## SETUP BUILD ENVIRONMENT

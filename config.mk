@@ -765,6 +765,10 @@ CFG_ENV_IS := IN_FLASH
 endif
 endif
 CPPFLAGS += -DCFG_ENV_IS_$(CFG_ENV_IS)
+# The original monitor uses GCC 3.x inline and tentative-definition rules.
+ifeq ($(ARCH),mips)
+CPPFLAGS += -fgnu89-inline -fcommon -fno-stack-protector
+endif
 
 ifdef BUILD_TAG
 CFLAGS := $(CPPFLAGS) -Wall -Wstrict-prototypes \

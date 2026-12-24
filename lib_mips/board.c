@@ -2428,6 +2428,25 @@ void board_init_r (gd_t *id, ulong dest_addr)
     }
     else
     {
+#if defined(MT7628_ASIC_BOARD)
+        /* SW_RST bypasses this branch entirely. The existing recovery menu
+         * and SPI Linux image remain available, with no saveenv required. */
+        if (gd->ram_size == 128UL * 1024 * 1024) {
+            extern int omega_entry(void);
+            char *args[] = { "bootm", "82000000", NULL };
+            int status;
+
+            puts("\nOmegaPI: checking SD partition 1 (read-only)\n");
+            status = omega_entry();
+            if (!status) {
+                puts("OmegaPI: booting Debian from SD\n");
+                do_bootm(cmdtp, 0, 2, args);
+                puts("OmegaPI: bootm returned\n");
+            } else {
+                printf("OmegaPI: SD check %d, using stock SPI\n", status);
+            }
+        }
+#endif
         printf("\nBoot Linux from Flash NO RESET PRESSED.\n");
 
         char *argv_normal[2];
