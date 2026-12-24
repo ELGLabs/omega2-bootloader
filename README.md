@@ -34,11 +34,17 @@ On Debian Bookworm with `python3-unicorn python3-distutils python3-pkg-resources
 ```sh
 cd omegapi
 python3 test_mips.py
+python3 test_monitor.py
 # Optional real image pair from the same OmegaPI build
 python3 test_mips.py ../build/sd-read.bin /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
+python3 test_monitor.py /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
 ```
 
 The test runs the compiled RAM diagnostic in a MIPS32 emulator, supplies a simulated SDHC controller backed by a disposable GPT/ext4 disk, and checks the kernel in RAM byte for byte. It models a command timeout, an unsupported standard-capacity card, missing FIFO data and a data CRC error. Each case must return to the monitor and restore the system control registers. A simulated controller cannot establish physical signal integrity, clock timing or reliable power-on operation on a particular board.
+
+The second test executes the compiled monitor from the reset-button decision in `board_init_r`. It models the relocated memory, ABI state, timer, SD controller, console, allocator and empty environment. It checks that SW_RST reaches the menu, that a 64 MiB board skips SD, and that an SD timeout, invalid card or returned SD `bootm` reaches the original SPI address. For a valid boot set, it runs the monitor's own SD reader, `bootm`, CRC checks and LZMA decoder. The emulator stops at the Linux entry point, compares every decompressed byte with the host decoder and checks the memory argument. It stops before a real SPI read on fallback.
+
+These tests skip the CPU reset vector, DDR setup, board initialization, real flash access and the relocation procedure itself. They do not establish that the monitor boots on physical hardware or that Linux can use those peripherals.
 
 ## RAM diagnostic
 
