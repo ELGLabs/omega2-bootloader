@@ -17,7 +17,7 @@ The legacy uImage name field uses `OmegaPI-<id>-<blocks>`, with six hex digits f
 
 ## Build and check
 
-On Debian Bookworm, install `build-essential gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu python3 bc xxd e2fsprogs file`. Run from the checkout root.
+On Debian Bookworm, install `build-essential gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu python3 bc xxd e2fsprogs file zlib1g-dev`. Run from the checkout root.
 
 ```sh
 ./omegapi/build.sh
