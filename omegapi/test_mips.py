@@ -111,7 +111,7 @@ class Controller:
                 self.fifo = b""
 
 
-def emulate(code, card, kernel, fault, expected):
+def emulate(code, card, kernel, fault, expected, request=None):
     cpu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN)
     device = Controller(card, fault)
     # MIPS KSEG0/KSEG1 map to the same physical memory.
@@ -127,6 +127,12 @@ def emulate(code, card, kernel, fault, expected):
     cpu.mmio_map(0x10130000, 4096, device.read, None, device.write, None)
     cpu.reg_write(mips.UC_MIPS_REG_SP, 0x860FFFF0)
     cpu.reg_write(mips.UC_MIPS_REG_RA, RETURN)
+    cpu.reg_write(mips.UC_MIPS_REG_A0, 2 if request is not None else 1)
+    if request is not None:
+        cpu.reg_write(mips.UC_MIPS_REG_A1, 0x86003000)
+        cpu.mem_write(0x6003000, struct.pack("<II", 0x86003100, 0x86003200))
+        cpu.mem_write(0x6003100, b"a1000000\0")
+        cpu.mem_write(0x6003200, request + b"\0")
     for pos in range(0, len(code), 4):
         op = struct.unpack_from("<I", code, pos)[0]
         if op & 0xFFE0FFFF == 0x40004800:
@@ -184,6 +190,42 @@ def main():
             ("", 0),
         ):
             emulate(data, card, kernel, fault, status)
+        requested = bytes(kernel[40:56])
+        sb = (2048 * 512) + 1024
+        staged = bytearray(card)
+        staged[sb + 96] |= 4  # RECOVER on a clean, journalled extroot
+        emulate(data, staged, kernel, "unpaired", 2)
+        emulate(data, staged, kernel, "invalid-id", 22, b"bad")
+        mismatch = (b"0" if requested[:1] != b"0" else b"1") + requested[1:]
+        emulate(data, staged, kernel, "wrong-id", 23, mismatch)
+        emulate(data, staged, kernel, "paired", 0, requested)
+        staged[sb + 58] |= 2
+        emulate(data, staged, kernel, "errors", 2, requested)
+        staged[sb + 58] &= ~2
+        staged[sb + 92] &= ~4
+        emulate(data, staged, kernel, "no-journal", 2, requested)
+        # Build a new disk without a default path. Require the requested pair.
+        (contents / "omega.uimg").rename(
+            contents / ("omega-" + requested.decode() + ".uimg")
+        )
+        run(
+            "mkfs.ext4",
+            "-q",
+            "-m",
+            "0",
+            "-F",
+            "-b",
+            "4096",
+            "-d",
+            contents.parent,
+            part,
+            "24576",
+        )
+        build_disk(disk, part, True)
+        staged = bytearray(disk.read_bytes())
+        emulate(data, staged, kernel, "no-default", 5)
+        staged[sb + 96] |= 4
+        emulate(data, staged, kernel, "versioned", 0, requested)
 
 
 if __name__ == "__main__":

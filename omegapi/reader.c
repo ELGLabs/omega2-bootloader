@@ -144,6 +144,15 @@ static int superblock(struct omega_fs *fs)
 	shift = le32(s + 24);
 	incompat = le32(s + 96);
 	ro = le32(s + 100);
+#ifdef OMEGA_RAM_PROBE
+	/* The paired, host-controlled RAM diagnostic mirrors Linux ro,noload.
+	 * This is a local variable, never an update to the card. Only accept
+	 * the recovery flag on a journalled, otherwise clean filesystem.
+	 * The unattended monitor always requires a clean journal.
+	 */
+	if (fs->requested_id && (le32(s + 92) & 4U))
+		incompat &= ~4U;
+#endif
 	/* Reject journal recovery, meta_bg, encrypted/inline data, bigalloc
 	 * and unknown features. No journal replay in the bootloader.
 	 */
@@ -331,13 +340,27 @@ int omega_load(struct omega_fs *fs, octet *image)
 	ino = find(fs, &dir, "omegapi-bookworm", sizeof("omegapi-bookworm") - 1);
 	if (inode_read(fs, ino, DIR, &dir))
 		return 4;
-	ino = find(fs, &dir, "omega.uimg", sizeof("omega.uimg") - 1);
+	#ifdef OMEGA_RAM_PROBE
+	if (fs->requested_id) {
+		char versioned[sizeof("omega-0000000000000000.uimg")];
+		copy((octet *)versioned, (const octet *)"omega-0000000000000000.uimg", sizeof(versioned));
+		copy((octet *)versioned + 6, (const octet *)fs->requested_id, 16);
+		ino = find(fs, &dir, versioned, sizeof(versioned) - 1);
+		if (ino == BAD)
+			ino = find(fs, &dir, "omega.uimg", sizeof("omega.uimg") - 1);
+	} else
+#endif
+		ino = find(fs, &dir, "omega.uimg", sizeof("omega.uimg") - 1);
 	if (inode_read(fs, ino, FILE_REG, &kernel) ||
 	    kernel.size < 77 || kernel.size >= MAX_IMAGE)
 		return 5;
 	if (block_read(fs, extent(fs, &kernel, 0), image) ||
 	    header(image, kernel.size, name, &size))
 		return 6;
+	#ifdef OMEGA_RAM_PROBE
+	if (fs->requested_id && !same(image + 40, fs->requested_id, 16))
+		return 23;
+#endif
 	ino = find(fs, &dir, name, sizeof(name) - 1);
 	if (inode_read(fs, ino, FILE_REG, &root) || root.size != size ||
 	    block_read(fs, extent(fs, &root, 0), fs->scratch) ||

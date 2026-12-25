@@ -13,6 +13,10 @@ typedef unsigned int word;
  */
 struct omega_fs {
 	word first, count, capacity;
+#ifdef OMEGA_RAM_PROBE
+	/* NULL selects the stock filename and a clean filesystem only. */
+	const char *requested_id;
+#endif
 	word blocks, block_size, inode_size, inodes, per_group, desc_size;
 	word cache_sector;
 	octet scratch[MAX_BLOCK], sector[512];

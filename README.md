@@ -50,6 +50,10 @@ These tests skip the CPU reset vector, DDR setup, board initialization, real fla
 
 The separate `build/sd-read.bin` is a MIPS32r2 function linked at `0xa1000000`, called with the original monitor in RAM. It uses scratch RAM at `0x81800000`, loads the validated kernel at `0x82000000`, then returns. The operator or host must confirm the loaded CRC before calling `bootm`. This probe never updates the environment, MCU or flash. Do not substitute the SPI binary for the diagnostic.
 
+The [OmegaPI serial helper](https://github.com/ELGLabs/OmegaPI/blob/main/docs/boot.md#optional-sd-kernel) supplies an optional 16-digit root ID as the sole argument after the RAM address. In that paired mode only, the diagnostic searches for `omega-<id>.uimg` first and tries `omega.uimg` if absent. The uImage header must reference the requested root. This lets a new pair coexist with the old one.
+
+When given this explicit ID, the RAM probe permits `needs_recovery` on an otherwise clean, journalled ext4 volume. It reads only the on-disk view, as Linux does with `ro,noload`. The host must compare the entire RAM image with its local CRC before booting it. The diagnostic neither replays the journal nor clears that flag. Inconsistent metadata can still prevent loading. The default monitor and a diagnostic without the argument both reject a pending journal.
+
 | Return code, decimal | Meaning |
 | --- | --- |
 | 0 | Valid kernel in RAM and matching root file found |
@@ -60,6 +64,7 @@ The separate `build/sd-read.bin` is a MIPS32r2 function linked at `0xa1000000`, 
 | 10–12 | Controller reset, FIFO or clock |
 | 13–16 | SD card initialization |
 | 17–21 | Card identity, capacity, selection or transfer clock |
+| 22–23 | Malformed host ID or a different kernel/root pair |
 
 The new reader uses single-sector PIO on a one-bit 12 MHz bus. It follows the [Linux MTK controller definitions](https://github.com/torvalds/linux/blob/master/drivers/mmc/host/mtk-sd.c) and [ext4 format documentation](https://www.kernel.org/doc/html/latest/filesystems/ext4/). It does not link the separate legacy vendor MSDC implementation. The new code is GPL-2.0-only. Original files retain their licenses.
 

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 prefix=${CROSS_COMPILE:-mipsel-linux-gnu-}
 out=${1:-../build}
 mkdir -p "$out"
-"${prefix}gcc" -Os -G0 -mips32r2 -mabi=32 -msoft-float -mno-abicalls \
+"${prefix}gcc" -DOMEGA_RAM_PROBE -Os -G0 -mips32r2 -mabi=32 -msoft-float -mno-abicalls \
     -fno-pic -no-pie -fno-stack-protector -ffreestanding -nostdlib -static \
     -Wall -Wextra -Werror -Wl,--build-id=none,-T,ram.ld \
     entry.c msdc.c reader.c -o "$out/sd-read.elf"
