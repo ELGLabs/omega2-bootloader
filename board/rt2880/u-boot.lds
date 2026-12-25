@@ -67,8 +67,12 @@ SECTIONS
 	num_got_entries = (__got_end - __got_start) >> 2;
 
 	. = ALIGN(4);
-	.sbss  : { *(.sbss) }
-	.bss  : { *(.bss) }
+	.sbss  : { *(.sbss .sbss.*) *(.scommon) }
+	.bss  : {
+		*(.bss .bss.*)
+		*(COMMON)
+		. = ALIGN(4);
+	}
 
 	uboot_end = .;
 }

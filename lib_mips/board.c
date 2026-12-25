@@ -1373,8 +1373,15 @@ void board_init_r (gd_t *id, ulong dest_addr)
 	u32 config1,lsize,icache_linesz,icache_sets,icache_ways,icache_size;
 	u32 dcache_linesz,dcache_sets,dcache_ways,dcache_size;
 
+#if defined(MT7628_ASIC_BOARD)
+	/* board_init_f reserved and copied this structure below the heap.
+	 * The fixed top-of-RAM slot overlaps the FAT recovery buffer here. */
+	gd = id;
+	__asm__ __volatile__("" : : : "memory");
+#else
 	memcpy((void *)(CFG_SDRAM_BASE + DRAM_SIZE*0x100000 - 0x10000), (void *)gd, sizeof(gd_t));
 	gd = (gd_t *)(CFG_SDRAM_BASE + DRAM_SIZE*0x100000- 0x10000);//&gd_data;
+#endif
 #endif
 
 #if defined(MT7620_ASIC_BOARD)

@@ -41,6 +41,9 @@ grep -q ' T omega_load$' System.map
 grep -q ' T omega_read_sector$' System.map
 mipsel-linux-gnu-readelf -h u-boot | grep -q 'little endian'
 mipsel-linux-gnu-readelf -h u-boot | grep -q '0xbc000000'
+# Validate the storage that the relocation loop actually copies and clears.
+# The BSS limit must cover common symbols emitted by newer GCC releases.
+python3 omegapi/check_layout.py uboot.bin System.map
 cp uboot.bin "$output/uboot-experimental.bin"
 cp System.map "$output/"
 echo "Experimental SPI build $size / 196608 bytes"

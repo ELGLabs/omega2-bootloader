@@ -51,6 +51,8 @@ cd omegapi
 python3 test_mips.py
 python3 test_monitor.py
 python3 test_pair.py
+python3 test_relocation.py
+python3 test_relocation.py ../build/paired
 # Optional real image pair from the same OmegaPI build
 python3 test_mips.py ../build/sd-read.bin /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
 python3 test_monitor.py /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
@@ -63,7 +65,9 @@ The second test executes the compiled monitor from the reset-button decision in 
 
 The third test builds a pinned monitor, boots it on clean and pending-journal media, and checks that a changed kernel with the same root ID and valid uImage checksums is rejected. It also exercises a missing versioned file with an older default image present, a missing root and the recovery menu.
 
-These tests skip the CPU reset vector, DDR setup, board initialization, real flash access and the relocation procedure itself. They do not establish that the monitor boots on physical hardware or that Linux can use those peripherals.
+The relocation test starts at the reset vector for both builds. It fills the destination with nonzero bytes, checks the relocated global offset table and BSS, and follows the live global data pointer through the reset-button decision. A held button must reach the command line through option 1. A normal startup must reach the SD reader. Attempted SPI writes or environment saves fail the test.
+
+The model substitutes register values for privileged CPU operations and simulates the memory and peripheral responses. It cannot verify electrical timing, physical DRAM initialization or a board's ability to start from SPI.
 
 ## RAM diagnostic
 
