@@ -28,6 +28,8 @@ int omega_entry(void)
 	} else if (argc != 1) {
 		return 22;
 	}
+#elif defined(OMEGA_DEFAULT_ID)
+	fs->requested_id = OMEGA_DEFAULT_ID;
 #endif
 	status = omega_sd_init(&fs->capacity);
 	if (!status)

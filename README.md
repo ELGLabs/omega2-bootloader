@@ -6,7 +6,7 @@ This fork of [Onion's monitor](https://github.com/OnionIoT/omega2-bootloader) ad
 
 ## Boot media
 
-Use a trusted SDHC or SDXC card. The first GPT or MBR partition must be a clean, unencrypted ext4 filesystem with extents and 1, 2 or 4 KiB blocks. No partition resizing, journal replay or filesystem repair takes place. This reader uses 32-bit sector addresses and conventional ext4 group descriptors. It rejects unsupported features, sparse kernels, links and directories larger than 256 KiB. The only paths examined are in `/omegapi-bookworm/` at the partition root.
+Use a trusted SDHC or SDXC card. The generic build requires a clean, unencrypted ext4 filesystem on the first GPT or MBR partition with extents and 1, 2 or 4 KiB blocks. No partition resizing, journal replay or filesystem repair takes place. This reader uses 32-bit sector addresses and conventional ext4 group descriptors. It rejects unsupported features, sparse kernels, links and directories larger than 256 KiB. The only paths examined are in `/omegapi-bookworm/` at the partition root.
 
 | File | Meaning |
 | --- | --- |
@@ -27,6 +27,21 @@ On Debian Bookworm, install `build-essential gcc-mipsel-linux-gnu libc6-dev-mips
 
 The build operates on a disposable source copy. It runs positive and negative ext4 tests, compiles the diagnostic and the full monitor and enforces the board's 192 KiB boot partition ceiling. The upstream vendor sources emit warnings with modern GCC. A successful build is not certification of early DRAM initialization or flash boot. CI publishes only the RAM diagnostic and its corresponding source.
 
+## Select a versioned Debian pair at build time
+
+To target an existing OmegaPI boot set by its ID, build a separate monitor with the trusted local SquashFS and uImage as inputs. The two files must be from the same build.
+
+```sh
+./omegapi/build.sh --pair /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
+cat build/paired/monitor-pair.h
+```
+
+This experimental build stores the 16-digit root ID, complete kernel size and CRC in the monitor. It looks for `omega-<id>.uimg` and `debian12-<id>.sqfs` in `/omegapi-bookworm/`. A missing, changed or mismatched kernel returns to the original SPI path. It never selects an older unversioned kernel by accident. A different Debian pair requires a new monitor build. The original menu remains accessible with SW_RST.
+
+The explicit pair allows an otherwise clean, journalled ext4 volume with the recovery flag left on by OpenWrt. The reader uses only the existing on-disk view. It does not replay or edit the journal. It rejects a filesystem marked with errors. The default generic build keeps the stricter clean-journal requirement. CRCs protect against accidental changes only. Continue to use trusted media and keep the local console private.
+
+The output under `build/paired/` is for evaluation. Building and emulating it require no physical board, and no installation step is included. For a board with UART as its only recovery method, keep the original bootloader and use the RAM diagnostic.
+
 ## Run the MIPS diagnostic in a hardware model
 
 On Debian Bookworm with `python3-unicorn python3-distutils python3-pkg-resources` installed, run the following after building.
@@ -35,14 +50,18 @@ On Debian Bookworm with `python3-unicorn python3-distutils python3-pkg-resources
 cd omegapi
 python3 test_mips.py
 python3 test_monitor.py
+python3 test_pair.py
 # Optional real image pair from the same OmegaPI build
 python3 test_mips.py ../build/sd-read.bin /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
 python3 test_monitor.py /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
+python3 test_pair.py /path/debian12-mipsel.sqfs /path/omega2s-7.4-ram.uImage
 ```
 
 The test runs the compiled RAM diagnostic in a MIPS32 emulator, supplies a simulated SDHC controller backed by a disposable GPT/ext4 disk, and checks the kernel in RAM byte for byte. It models a command timeout, an unsupported standard-capacity card, missing FIFO data and a data CRC error. Each case must return to the monitor and restore the system control registers. A simulated controller cannot establish physical signal integrity, clock timing or reliable power-on operation on a particular board.
 
 The second test executes the compiled monitor from the reset-button decision in `board_init_r`. It models the relocated memory, ABI state, timer, SD controller, console, allocator and empty environment. It checks that SW_RST reaches the menu, that a 64 MiB board skips SD, and that an SD timeout, invalid card or returned SD `bootm` reaches the original SPI address. For a valid boot set, it runs the monitor's own SD reader, `bootm`, CRC checks and LZMA decoder. The emulator stops at the Linux entry point, compares every decompressed byte with the host decoder and checks the memory argument. It stops before a real SPI read on fallback.
+
+The third test builds a pinned monitor, boots it on clean and pending-journal media, and checks that a changed kernel with the same root ID and valid uImage checksums is rejected. It also exercises a missing versioned file with an older default image present, a missing root and the recovery menu.
 
 These tests skip the CPU reset vector, DDR setup, board initialization, real flash access and the relocation procedure itself. They do not establish that the monitor boots on physical hardware or that Linux can use those peripherals.
 
@@ -50,9 +69,9 @@ These tests skip the CPU reset vector, DDR setup, board initialization, real fla
 
 The separate `build/sd-read.bin` is a MIPS32r2 function linked at `0xa1000000`, called with the original monitor in RAM. It uses scratch RAM at `0x81800000`, loads the validated kernel at `0x82000000`, then returns. The operator or host must confirm the loaded CRC before calling `bootm`. This probe never updates the environment, MCU or flash. Do not substitute the SPI binary for the diagnostic.
 
-The [OmegaPI serial helper](https://github.com/ELGLabs/OmegaPI/blob/main/docs/boot.md#optional-sd-kernel) supplies an optional 16-digit root ID as the sole argument after the RAM address. In that paired mode only, the diagnostic searches for `omega-<id>.uimg` first and tries `omega.uimg` if absent. The uImage header must reference the requested root. This lets a new pair coexist with the old one.
+The [OmegaPI serial helper](https://github.com/ELGLabs/OmegaPI/blob/main/docs/boot.md#optional-sd-kernel) supplies an optional 16-digit root ID as the sole argument after the RAM address. In that paired RAM mode, the diagnostic searches for `omega-<id>.uimg` first and tries `omega.uimg` if absent. The uImage header must reference the requested root. This lets a new pair coexist with the old one.
 
-When given this explicit ID, the RAM probe permits `needs_recovery` on an otherwise clean, journalled ext4 volume. It reads only the on-disk view, as Linux does with `ro,noload`. The host must compare the entire RAM image with its local CRC before booting it. The diagnostic neither replays the journal nor clears that flag. Inconsistent metadata can still prevent loading. The default monitor and a diagnostic without the argument both reject a pending journal.
+When given this explicit ID, the RAM probe permits `needs_recovery` on an otherwise clean, journalled ext4 volume. It reads only the on-disk view, as Linux does with `ro,noload`. The host must compare the entire RAM image with its local CRC before booting it. The diagnostic neither replays the journal nor clears that flag. Inconsistent metadata can still prevent loading. The generic monitor and a diagnostic without the argument both reject a pending journal.
 
 | Return code, decimal | Meaning |
 | --- | --- |
@@ -65,6 +84,7 @@ When given this explicit ID, the RAM probe permits `needs_recovery` on an otherw
 | 13–16 | SD card initialization |
 | 17–21 | Card identity, capacity, selection or transfer clock |
 | 22–23 | Malformed host ID or a different kernel/root pair |
+| 24 | Pinned monitor size or full-image CRC differs |
 
 The new reader uses single-sector PIO on a one-bit 12 MHz bus. It follows the [Linux MTK controller definitions](https://github.com/torvalds/linux/blob/master/drivers/mmc/host/mtk-sd.c) and [ext4 format documentation](https://www.kernel.org/doc/html/latest/filesystems/ext4/). It does not link the separate legacy vendor MSDC implementation. The new code is GPL-2.0-only. Original files retain their licenses.
 

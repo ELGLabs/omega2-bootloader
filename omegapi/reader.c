@@ -144,11 +144,11 @@ static int superblock(struct omega_fs *fs)
 	shift = le32(s + 24);
 	incompat = le32(s + 96);
 	ro = le32(s + 100);
-#ifdef OMEGA_RAM_PROBE
-	/* The paired, host-controlled RAM diagnostic mirrors Linux ro,noload.
+#if defined(OMEGA_RAM_PROBE) || defined(OMEGA_DEFAULT_ID)
+	/* An explicitly paired reader mirrors Linux ro,noload.
 	 * This is a local variable, never an update to the card. Only accept
 	 * the recovery flag on a journalled, otherwise clean filesystem.
-	 * The unattended monitor always requires a clean journal.
+	 * The generic monitor still requires a clean journal.
 	 */
 	if (fs->requested_id && (le32(s + 92) & 4U))
 		incompat &= ~4U;
@@ -340,24 +340,30 @@ int omega_load(struct omega_fs *fs, octet *image)
 	ino = find(fs, &dir, "omegapi-bookworm", sizeof("omegapi-bookworm") - 1);
 	if (inode_read(fs, ino, DIR, &dir))
 		return 4;
-	#ifdef OMEGA_RAM_PROBE
+#if defined(OMEGA_RAM_PROBE) || defined(OMEGA_DEFAULT_ID)
 	if (fs->requested_id) {
 		char versioned[sizeof("omega-0000000000000000.uimg")];
 		copy((octet *)versioned, (const octet *)"omega-0000000000000000.uimg", sizeof(versioned));
 		copy((octet *)versioned + 6, (const octet *)fs->requested_id, 16);
 		ino = find(fs, &dir, versioned, sizeof(versioned) - 1);
+#ifdef OMEGA_RAM_PROBE
 		if (ino == BAD)
 			ino = find(fs, &dir, "omega.uimg", sizeof("omega.uimg") - 1);
+#endif
 	} else
 #endif
 		ino = find(fs, &dir, "omega.uimg", sizeof("omega.uimg") - 1);
 	if (inode_read(fs, ino, FILE_REG, &kernel) ||
 	    kernel.size < 77 || kernel.size >= MAX_IMAGE)
 		return 5;
+#ifdef OMEGA_DEFAULT_ID
+	if (kernel.size != OMEGA_DEFAULT_SIZE)
+		return 24;
+#endif
 	if (block_read(fs, extent(fs, &kernel, 0), image) ||
 	    header(image, kernel.size, name, &size))
 		return 6;
-	#ifdef OMEGA_RAM_PROBE
+#if defined(OMEGA_RAM_PROBE) || defined(OMEGA_DEFAULT_ID)
 	if (fs->requested_id && !same(image + 40, fs->requested_id, 16))
 		return 23;
 #endif
@@ -371,5 +377,12 @@ int omega_load(struct omega_fs *fs, octet *image)
 			return 8;
 	if (~crc(BAD, image + 64, kernel.size - 64) != be32(image + 24))
 		return 9;
+#ifdef OMEGA_DEFAULT_ID
+	/* Pin the complete image, including the header, to the local build.
+	 * This checks accidental mix-ups, not the identity of the card.
+	 */
+	if (~crc(BAD, image, kernel.size) != OMEGA_DEFAULT_CRC)
+		return 24;
+#endif
 	return 0;
 }

@@ -1,6 +1,14 @@
 #!/bin/bash
 # Test the reader, check both MIPS artifacts, leave the source tree intact.
 set -euo pipefail
+case $# in
+    0) ;;
+    3) [[ $1 == --pair ]] || exit 2
+       squash=$(realpath -s -- "$2")
+       kernel=$(realpath -s -- "$3")
+       ;;
+    *) echo 'Usage: ./omegapi/build.sh [--pair ROOT.sqfs KERNEL.uImage]' >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
 root=$PWD
 mkdir -p "$root/build"
@@ -13,8 +21,17 @@ cd "$temp/src"
 mv httpd/vendors/yuicompressor-*.jar "$temp/"
 (cd omegapi && python3 test.py)
 sh omegapi/build-ram.sh "$root/build"
-make CROSS_COMPILE=mipsel-linux-gnu- -j1 >"$root/build/compile.log" 2>&1 || {
-    tail -40 "$root/build/compile.log"
+output="$root/build"
+if [[ $# == 3 ]]; then
+    # Only edit the isolated copy and only after building the standard probe.
+    python3 omegapi/pair.py "$squash" "$kernel" >omegapi/monitor-pair.h
+    sed -i '/^#define OMEGA_SD_BOOT_H$/a#include "monitor-pair.h"' omegapi/boot.h
+    output="$root/build/paired"
+    mkdir -p "$output"
+    cp omegapi/monitor-pair.h "$output/"
+fi
+make CROSS_COMPILE=mipsel-linux-gnu- -j1 >"$output/compile.log" 2>&1 || {
+    tail -40 "$output/compile.log"
     exit 1
 }
 size=$(stat -c %s uboot.bin)
@@ -24,9 +41,13 @@ grep -q ' T omega_load$' System.map
 grep -q ' T omega_read_sector$' System.map
 mipsel-linux-gnu-readelf -h u-boot | grep -q 'little endian'
 mipsel-linux-gnu-readelf -h u-boot | grep -q '0xbc000000'
-cp uboot.bin "$root/build/uboot-experimental.bin"
-cp System.map "$root/build/"
+cp uboot.bin "$output/uboot-experimental.bin"
+cp System.map "$output/"
 echo "Experimental SPI build $size / 196608 bytes"
-cd "$root/build"
-sha256sum sd-read.bin uboot-experimental.bin > SHA256SUMS
+cd "$output"
+if [[ $# == 3 ]]; then
+    sha256sum monitor-pair.h uboot-experimental.bin >SHA256SUMS
+else
+    sha256sum sd-read.bin uboot-experimental.bin >SHA256SUMS
+fi
 cat SHA256SUMS

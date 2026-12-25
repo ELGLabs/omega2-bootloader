@@ -13,7 +13,7 @@ typedef unsigned int word;
  */
 struct omega_fs {
 	word first, count, capacity;
-#ifdef OMEGA_RAM_PROBE
+#if defined(OMEGA_RAM_PROBE) || defined(OMEGA_DEFAULT_ID)
 	/* NULL selects the stock filename and a clean filesystem only. */
 	const char *requested_id;
 #endif
